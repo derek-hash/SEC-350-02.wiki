@@ -1,5 +1,3 @@
-# Wazuh SIEM Deployment
-
 ## Server Installation
 
 Installed Wazuh on the wazuh server using the single-node deployment script:
