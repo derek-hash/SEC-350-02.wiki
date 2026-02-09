@@ -390,17 +390,3 @@ show configuration commands > /tmp/fw-mgmt-config.txt
 4. **Log file locations** - Took time to find logs in `/var/log/messages`
 
 ---
-
-## Appendix: Exported Configurations
-
-### fw01 Configuration
-```
-[Run on fw01: show configuration commands]
-[Paste output here]
-```
-
-### fw-mgmt Configuration  
-```
-[Run on fw-mgmt: show configuration commands]
-[Paste output here]
-```
