@@ -1,7 +1,5 @@
-# Week 4 Technical Journal - Network Firewalls
-
 **Derek Aquino**  
-**NET-330 / SEC-335**  
+**SEC-335**  
 **February 8, 2026**
 
 ---
