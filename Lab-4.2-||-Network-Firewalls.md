@@ -6,11 +6,10 @@
 
 ---
 
-## Tasks Completed
+## Task 1: Configuring fw01
 
-### Firewall Zone Configuration on fw01
+### Step 1: Create and Link Firewall Zones
 ```bash
-# Create zones
 configure
 set firewall zone WAN
 set firewall zone DMZ
@@ -22,7 +21,7 @@ commit
 save
 ```
 
-### WAN and DMZ Firewalls
+### Step 2: Create WAN and DMZ Default Drop Firewalls
 ```bash
 configure
 set firewall ipv4 name WAN-to-DMZ default-action drop
@@ -37,16 +36,18 @@ save
 exit
 ```
 
-### Monitoring Firewall Logs
+### Step 3: Test Connection and Monitor Logs
 ```bash
-# Watch firewall drops
+# On fw01 - monitor firewall logs
 tail -f /var/log/messages.1 | grep WAN
 
-# From rw01 - test connection
+# On rw01 - attempt ping (should fail)
 ping -c 1 172.16.50.3
 ```
 
-### Allow HTTP Inbound to web01
+**Result:** Logs showed `[ipv4-NAM-WAN-to-DMZ-default-D]` with source 10.0.17.10 and destination 172.16.50.3, protocol ICMP.
+
+### Step 4: Allow HTTP Inbound to web01
 ```bash
 configure
 set firewall ipv4 name WAN-to-DMZ rule 10 action accept
@@ -57,7 +58,15 @@ commit
 save
 ```
 
-### Allow Established Connections Back (DMZ-to-WAN)
+### Step 5: Test Connection (Still Fails - Need Return Traffic Rule)
+```bash
+# On rw01
+wget http://172.16.50.3
+```
+
+**Result:** Connection failed because DMZ-to-WAN was blocking return traffic.
+
+### Step 6: Allow Established Connections Back (DMZ-to-WAN)
 ```bash
 configure
 set firewall ipv4 name DMZ-to-WAN rule 1 action accept
@@ -68,19 +77,24 @@ save
 exit
 ```
 
-### Test from rw01
+### Step 7: Prepare web01 with Custom Index Page
 ```bash
-wget http://172.16.50.3
-```
-
-### Prepare web01
-```bash
+# On web01
 sudo rm -f /etc/httpd/conf.d/welcome.conf
 sudo systemctl restart httpd
 echo "<h1>Web01-derek</h1>" | sudo tee /var/www/html/index.html
 ```
 
-### DMZ and LAN Firewalls
+### Step 8: Test Connection (Now Works)
+```bash
+# On rw01
+wget http://172.16.50.3
+curl http://172.16.50.3
+```
+
+**Result:** Success! Shows "Web01-derek"
+
+### Step 9: Create DMZ and LAN Firewalls
 ```bash
 configure
 set firewall ipv4 name LAN-to-DMZ default-action drop
@@ -95,16 +109,19 @@ save
 exit
 ```
 
-### Check Wazuh Traffic Logs
+### Step 10: Check for Wazuh Traffic Being Blocked
 ```bash
 # On fw01
-tail -f /var/log/messages | grep -E "1514|1515"
+cat /var/log/messages | grep 1514 | head -1
+cat /var/log/messages | grep 1515 | head -1
 
-# On web01
+# On web01 (trigger Wazuh traffic)
 sudo systemctl restart wazuh-agent
 ```
 
-### Allow Wazuh Agent Communications (DMZ-to-LAN)
+**Result:** Logs showed `[ipv4-NAM-DMZ-to-LAN-default-D]` blocking ports 1514 and 1515 from 172.16.50.3 to 172.16.200.10.
+
+### Step 11: Allow Wazuh Agent Communications (DMZ-to-LAN)
 ```bash
 configure
 set firewall ipv4 name DMZ-to-LAN rule 10 action accept
@@ -117,7 +134,7 @@ save
 exit
 ```
 
-### Allow Established Back (LAN-to-DMZ)
+### Step 12: Allow Established Connections Back (LAN-to-DMZ)
 ```bash
 configure
 set firewall ipv4 name LAN-to-DMZ rule 1 action accept
@@ -128,12 +145,14 @@ save
 exit
 ```
 
-### Check for dropped LAN-to-DMZ traffic
+### Step 13: Check Logs for LAN-to-DMZ Drops
 ```bash
-cat /var/log/messages | grep "SPT=151" | head -n 1
+cat /var/log/messages | grep "SPT=1514" | head -n 1
 ```
 
-### Allow Established Back Through (DMZ-to-LAN)
+**Result:** Found `[ipv4-NAM-LAN-to-DMZ-default-D]` blocking return traffic.
+
+### Step 14: Fix Missing DMZ-to-LAN Rule 1
 ```bash
 configure
 set firewall ipv4 name DMZ-to-LAN rule 1 action accept
@@ -144,7 +163,9 @@ save
 exit
 ```
 
-### LAN to WAN Firewall
+**Note:** This was the issue preventing wks01 from accessing web01 initially.
+
+### Step 15: Configure LAN-to-WAN Firewall
 ```bash
 configure
 set firewall ipv4 name LAN-to-WAN default-action drop
@@ -154,10 +175,9 @@ set firewall ipv4 name LAN-to-WAN rule 1 action accept
 set firewall zone WAN from LAN firewall name LAN-to-WAN
 commit
 save
-exit
 ```
 
-### WAN to LAN Firewall
+### Step 16: Configure WAN-to-LAN Firewall
 ```bash
 configure
 set firewall ipv4 name WAN-to-LAN default-action drop
@@ -172,13 +192,15 @@ save
 exit
 ```
 
-### Test from wks01
+### Step 17: Test Internet Access from wks01
 ```bash
-# Should work
-curl http://champlain.edu
+# On wks01
+curl -I champlain.edu
 ```
 
-### LAN to DMZ Rules
+**Result:** Successfully accessed champlain.edu (HTTP 301 redirect to https).
+
+### Step 18: Configure LAN-to-DMZ Specific Rules
 ```bash
 configure
 set firewall ipv4 name LAN-to-DMZ rule 10 action accept
@@ -198,31 +220,53 @@ save
 exit
 ```
 
-### Test Wazuh Detection from mgmt01
+### Step 19: Test wks01 to web01
 ```bash
-ssh testwazuhafterfirewall@172.16.50.3
-# Enter wrong password multiple times
-# Check Wazuh dashboard for security event
+# On wks01 browser
+http://172.16.50.3
 ```
+
+**Result:** Successfully displayed "Web01-derek" page.
+
+### Step 20: Test Wazuh Detection After Firewall
+```bash
+# On mgmt01
+ssh testwazuhafterfirewall@172.16.50.3
+# Enter wrong passwords 3 times until connection closes
+```
+
+**Result:** Wazuh detected the failed authentication attempt:
+- Agent: web01-derek (172.16.50.3)
+- Source IP: 172.16.150.10
+- Username: testwazuhafterfirewall
+- Rule: "sshd: Attempt to login using a non-existent user"
 
 ---
 
-## fw-mgmt Configuration
+## Task 2: Configuring fw-mgmt
 
-### Create Zones on fw-mgmt
+### Step 1: Verify fw-mgmt Interfaces
+```bash
+# On fw-mgmt
+show interfaces
+```
+
+**Result:**
+- eth0: 172.16.150.3/24 (LAN)
+- eth1: 172.16.200.2/28 (MGMT)
+
+### Step 2: Create LAN and MGMT Zones
 ```bash
 configure
 set firewall zone LAN
 set firewall zone MGMT
-
 set firewall zone LAN member interface eth0
 set firewall zone MGMT member interface eth1
-
 commit
 save
 ```
 
-### LAN-to-MGMT Firewall
+### Step 3: Create LAN-to-MGMT Firewall
 ```bash
 configure
 set firewall ipv4 name LAN-to-MGMT default-action drop
@@ -253,7 +297,7 @@ commit
 save
 ```
 
-### MGMT-to-LAN Firewall
+### Step 4: Create MGMT-to-LAN Firewall
 ```bash
 configure
 set firewall ipv4 name MGMT-to-LAN default-action drop
@@ -261,63 +305,89 @@ set firewall ipv4 name MGMT-to-LAN default-log
 set firewall ipv4 name MGMT-to-LAN rule 1 action accept
 set firewall ipv4 name MGMT-to-LAN rule 1 description "Allow MGMT to initiate connections to LAN and DMZ"
 
+set firewall zone LAN from MGMT firewall name MGMT-to-LAN
+commit
+save
+```
+
+### Step 5: Add Established/Related to LAN-to-MGMT
+```bash
+configure
 set firewall ipv4 name LAN-to-MGMT rule 1 action accept
 set firewall ipv4 name LAN-to-MGMT rule 1 state established
 set firewall ipv4 name LAN-to-MGMT rule 1 state related
-
-set firewall zone LAN from MGMT firewall name MGMT-to-LAN
 commit
 save
 exit
 ```
 
-### Verify Configuration
+### Step 6: Verify Configuration
 ```bash
 show firewall zone
 show firewall ipv4 name LAN-to-MGMT
 show firewall ipv4 name MGMT-to-LAN
 ```
 
-### Test from mgmt02
+### Step 7: Test from mgmt02
 ```bash
 # Test HTTP to web01
 Invoke-WebRequest http://172.16.50.3
 
 # Test ping to mgmt01
-ping 172.16.150.10
+ping -c 1 172.16.150.10
 
-# Test ping to champlain.edu (should succeed if no MGMT-to-WAN firewall)
+# Test ping to Internet
 ping champlain.edu
 
 # Test curl
 curl http://172.16.50.3
 ```
 
-### Test Wazuh Detection from mgmt01 (fw-mgmt test)
+**Results:**
+- HTTP to web01: Success (StatusCode 200, Content: Web01-derek)
+- Ping to mgmt01: Success (0% packet loss)
+- Ping to champlain.edu: Success (0% packet loss)
+
+### Step 8: Test Wazuh Detection from mgmt01 (fw-mgmt test)
 ```bash
+# On mgmt01
 ssh fw-mgmt-test@172.16.50.3
-# Enter wrong password multiple times
-# Check Wazuh dashboard for security event with username "fw-mgmt-test"
+# Enter wrong passwords 3 times
 ```
 
-### Export Configurations
+**Result:** Wazuh detected the attempt:
+- Agent: web01-derek
+- Source IP: 172.16.150.10
+- Username: fw-mgmt-test
+- Rule: "sshd: Attempt to login using a non-existent user"
+
+### Step 9: Export Configurations
 ```bash
 # On fw01
-show configuration commands
+show configuration commands > /tmp/fw01-config.txt
 
 # On fw-mgmt
-show configuration commands
+show configuration commands > /tmp/fw-mgmt-config.txt
 ```
 
 ---
 
 ## Key Learnings
 
-- Zone-based firewalls segment network traffic
-- Default-drop policy with explicit allow rules
-- Stateful firewalling requires established/related rules for return traffic
-- Logs in /var/log/messages show dropped packets
-- Both inbound and outbound rules needed for bidirectional traffic
+1. **Zone-based firewalls segment network effectively** - Organizing into WAN/DMZ/LAN/MGMT made traffic control clear
+2. **Default-drop is critical** - Starting with deny-all and explicitly allowing traffic prevents accidental exposure
+3. **Stateful rules are essential** - Without established/related rules, return traffic gets blocked
+4. **Logs are the best debugging tool** - `/var/log/messages` immediately showed what was being dropped
+5. **Bidirectional rules required** - Every allowed service needs both inbound and outbound rules
+
+---
+
+## Challenges
+
+1. **Understanding return traffic** - Initially didn't realize established/related rules were needed for responses
+2. **Missing rule 1 on DMZ-to-LAN** - Caused wks01 → web01 to fail until rule 1 was added
+3. **Proxmox noVNC issues** - Console wouldn't connect, had to use SSH instead
+4. **Log file locations** - Took time to find logs in `/var/log/messages`
 
 ---
 
@@ -325,10 +395,12 @@ show configuration commands
 
 ### fw01 Configuration
 ```
-[Paste: show configuration commands from fw01]
+[Run on fw01: show configuration commands]
+[Paste output here]
 ```
 
-### fw-mgmt Configuration
+### fw-mgmt Configuration  
 ```
-[Paste: show configuration commands from fw-mgmt]
+[Run on fw-mgmt: show configuration commands]
+[Paste output here]
 ```
