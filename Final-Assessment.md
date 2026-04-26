@@ -515,3 +515,59 @@ sudo systemctl restart sshd
 </blockquote></body></html><!--EndFragment-->
 </body>
 </html>
+________________________________________________________________________
+## Passwordless SSH — mgmt01 → derek-admin on jump
+
+### Step 1 — Generate keypair on mgmt01
+```bash
+ssh-keygen -t ed25519 -f ~/.ssh/mgmt01_key
+# Hit enter twice for no passphrase
+```
+
+### Step 2 — Get public key to mgmt02
+```bash
+scp ~/.ssh/mgmt01_key.pub power-adm@172.16.200.11:C:/Users/power-adm/mgmt01_key.pub
+```
+
+### Step 3 — Sign the key on mgmt02
+```powershell
+ssh-keygen -s C:\Users\power-adm\ssh-ca -I "mgmt01-admin" -n derek-admin -V 20200101000000:20300101000000 C:\Users\power-adm\mgmt01_key.pub
+```
+
+### Step 4 — Get signed cert back to mgmt01
+```bash
+scp power-adm@172.16.200.11:C:/Users/power-adm/mgmt01_key-cert.pub ~/.ssh/mgmt01_key-cert.pub
+```
+
+### Step 5 — Test
+```bash
+ssh -i /home/champuser/.ssh/mgmt01_key derek-admin@172.16.50.4
+```
+
+---
+
+## Troubleshooting — mgmt01 → jump connectivity
+
+### ❌ SSH hanging — zone policy name mismatch on edge01
+**Cause:** DMZ zone had `from LAN` pointing to ruleset named `LAN-DMZ` but the actual ruleset was named `LAN-to-DMZ`.
+**Fix:**
+```bash
+configure
+delete firewall zone DMZ from LAN firewall name LAN-DMZ
+set firewall zone DMZ from LAN firewall name LAN-to-DMZ
+commit
+save
+```
+
+### ❌ LAN to DMZ traffic blocked — missing allow rule
+**Fix — Add SSH rule on edge01:**
+```bash
+configure
+set firewall ipv4 name LAN-to-DMZ rule 20 action accept
+set firewall ipv4 name LAN-to-DMZ rule 20 description "SSH from LAN to jump"
+set firewall ipv4 name LAN-to-DMZ rule 20 destination address 172.16.50.4
+set firewall ipv4 name LAN-to-DMZ rule 20 destination port 22
+set firewall ipv4 name LAN-to-DMZ rule 20 protocol tcp
+commit
+save
+```
